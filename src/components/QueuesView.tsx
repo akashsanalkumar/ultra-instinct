@@ -63,7 +63,7 @@ function QueueCard({ queue }: { queue: QueueInfo }) {
     }
   };
   const remove = async () => {
-    if (!confirm(`Delete queue "${q.name}"? Its downloads move to Main.`)) return;
+    if (!(await confirm(`Delete queue "${q.name}"? Its downloads move to Main.`))) return;
     try {
       await commands.deleteQueue(q.id);
       await loadQueues();

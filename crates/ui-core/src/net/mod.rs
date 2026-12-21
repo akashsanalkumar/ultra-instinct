@@ -5,6 +5,7 @@
 //! Hotplug / DHCP / sleep-resume tracking arrives in Phase 1; socket binding
 //! (`bind` + `IP_UNICAST_IF`) in Phase 0.5.
 
+pub mod hostlimit;
 pub mod proxy;
 pub mod routed;
 

@@ -725,10 +725,17 @@ async fn worker(sh: Arc<Shared>, li: usize, si: usize) {
             continue;
         }
 
+        // Per-host connection limit: at the limit, release our idle connection and wait.
+        let Some(host_permit) = crate::net::hostlimit::try_acquire(&spec.url) else {
+            conn.reset();
+            sleep_or_cancel(&sh.cancel, Duration::from_millis(150)).await;
+            continue;
+        };
         let take = sh.plan.lock().unwrap().take(li, lane.cfg.overflow_only, &sh.opts);
         let (id, start, end) = match take {
             Take::Finished => return,
             Take::Wait => {
+                drop(host_permit);
                 sleep_or_cancel(&sh.cancel, Duration::from_millis(100)).await;
                 continue;
             }
@@ -738,6 +745,7 @@ async fn worker(sh: Arc<Shared>, li: usize, si: usize) {
         lane.active.fetch_add(1, Ordering::Relaxed);
         let result = fetch_block(&sh, &spec, li, &mut conn, id, start, end).await;
         lane.active.fetch_sub(1, Ordering::Relaxed);
+        drop(host_permit);
 
         match result {
             Ok(()) => lane.on_success(),

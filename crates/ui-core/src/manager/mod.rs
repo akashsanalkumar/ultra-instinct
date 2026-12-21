@@ -17,7 +17,7 @@ use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 use ui_ipc::{
     AdapterSettings, AdapterView, AddDownloadRequest, CapPeriod, CategoryInfo, DownloadEvent, DownloadKind,
-    DownloadStatus, DownloadView, FormatOption, LaneView, QueueInfo, ToolsStatus, TorrentPreview, VideoProbe,
+    DownloadStatus, DownloadView, ExtraSettings, FormatOption, LaneView, QueueInfo, ToolsStatus, TorrentPreview, VideoProbe,
 };
 
 use crate::db::DbHandle;
@@ -134,6 +134,7 @@ struct State {
     routing: RoutingMode,
     default_dir: PathBuf,
     proxy: String,
+    extras: ExtraSettings,
 }
 
 struct Inner {
@@ -184,6 +185,8 @@ impl Manager {
         let default_dir = settings.get("default_dir").map(PathBuf::from).unwrap_or(cfg.default_dir);
         let proxy = settings.get("proxy").cloned().unwrap_or_default();
         crate::net::proxy::set_global(crate::net::proxy::Proxy::parse(&proxy));
+        let extras: ExtraSettings = settings.get("extras").and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
+        crate::net::hostlimit::set_limit(extras.per_host_limit);
 
         let mgr = Self {
             inner: Arc::new(Inner {
@@ -198,6 +201,7 @@ impl Manager {
                     routing,
                     default_dir,
                     proxy,
+                    extras,
                 }),
                 torrent,
                 shutdown: CancellationToken::new(),
@@ -285,6 +289,51 @@ impl Manager {
         crate::net::proxy::set_global(parsed);
         self.inner.state.lock().unwrap().proxy = proxy.to_string();
         store::set_setting(&self.inner.db, "proxy", proxy).await
+    }
+
+    pub fn extras(&self) -> ExtraSettings {
+        self.inner.state.lock().unwrap().extras.clone()
+    }
+
+    /// Per-host limit, archive, video, sound and send settings.
+    pub async fn set_extras(&self, mut e: ExtraSettings) -> anyhow::Result<()> {
+        e.per_host_limit = e.per_host_limit.min(128);
+        if !["off", "remove", "mark"].contains(&e.video.sponsorblock.as_str()) {
+            bail!("SponsorBlock must be off, remove or mark");
+        }
+        if !["srt", "vtt", "ass"].contains(&e.video.subtitle_format.as_str()) {
+            bail!("subtitle format must be srt, vtt or ass");
+        }
+        e.video.subtitle_langs = e.video.subtitle_langs.trim().to_string();
+        if e.video.subtitle_langs.is_empty() {
+            e.video.subtitle_langs = "en.*".into();
+        }
+        e.video.file_template = e.video.file_template.trim().to_string();
+        if e.video.file_template.is_empty() {
+            e.video.file_template = "%(title)s.%(ext)s".into();
+        }
+        if !e.video.file_template.contains("%(ext)s") {
+            bail!("the file name template must contain %(ext)s");
+        }
+        // The template is joined onto the download folder: keep it inside.
+        let t = &e.video.file_template;
+        if t.contains("..") || t.starts_with(['/', '\\']) || t.contains(':') {
+            bail!("the file name template must be a relative path inside the download folder");
+        }
+        e.video.cookies_from_browser = e.video.cookies_from_browser.trim().to_ascii_lowercase();
+        if !e.video.cookies_from_browser.chars().all(|c| c.is_ascii_alphanumeric()) {
+            bail!("browser name for cookies must be letters only, like chrome or firefox");
+        }
+        e.archives.passwords.retain(|p| !p.is_empty());
+        e.send.alias = e.send.alias.trim().chars().take(40).collect();
+        if e.send.alias.is_empty() {
+            e.send.alias = ExtraSettings::default().send.alias;
+        }
+        e.send.pin = e.send.pin.trim().to_string();
+        crate::net::hostlimit::set_limit(e.per_host_limit);
+        let json = serde_json::to_string(&e)?;
+        self.inner.state.lock().unwrap().extras = e;
+        store::set_setting(&self.inner.db, "extras", &json).await
     }
 
     // ---------------------------------------------------------------- site grabber
@@ -459,7 +508,7 @@ impl Manager {
 
     pub async fn save_adapter_settings(&self, s: AdapterSettings) -> anyhow::Result<()> {
         let mut s = s;
-        s.streams = s.streams.clamp(1, 16);
+        s.streams = s.streams.clamp(1, 32);
         store::save_adapter_settings(&self.inner.db, &s).await?;
         if let Some(rt) = self.inner.state.lock().unwrap().adapters.get_mut(&s.mac) {
             rt.settings = s.clone();
@@ -649,7 +698,8 @@ impl Manager {
 
     pub async fn probe_video(&self, url: &str, referer: Option<String>, cookies: Option<String>, user_agent: Option<String>) -> anyhow::Result<VideoProbe> {
         let ytdlp = media::find_tool("yt-dlp").context("yt-dlp is not installed (Settings → Tools)")?;
-        let (opts, _guard) = ytdlp_opts(referer, cookies, user_agent, url)?;
+        let (mut opts, _guard) = ytdlp_opts(referer, cookies, user_agent, url)?;
+        opts.cookies_from_browser = Some(self.extras().video.cookies_from_browser).filter(|b| !b.is_empty());
         let info = media::ytdlp_probe(&ytdlp, url, &opts).await?;
         let mut formats: Vec<FormatOption> = info
             .formats
@@ -812,7 +862,46 @@ impl Manager {
                 let _ = store::mark_completed(&m.inner.db, &id, now_secs()).await;
             }
             m.persist_and_emit(&id).await;
+            if result.is_ok() {
+                m.post_process(&id);
+            }
             m.kick();
+        });
+    }
+
+    /// After a download finishes: extract it if it is an archive and the setting is on.
+    fn post_process(&self, id: &str) {
+        let (settings, rec) = {
+            let st = self.inner.state.lock().unwrap();
+            (st.extras.archives.clone(), st.downloads.get(id).cloned())
+        };
+        let Some(rec) = rec else { return };
+        if !settings.auto_extract || rec.view.kind == DownloadKind::Torrent || !crate::archive::is_archive(&rec.view.file_name) {
+            return;
+        }
+        let path = Path::new(&rec.view.save_dir).join(&rec.view.file_name);
+        let m = self.clone();
+        let id = id.to_string();
+        tokio::spawn(async move {
+            let p = path.clone();
+            let passwords = settings.passwords.clone();
+            let res = tokio::task::spawn_blocking(move || crate::archive::extract(&p, &passwords)).await;
+            let note = match res {
+                Ok(Ok(dir)) => {
+                    tracing::info!("extracted {} to {}", path.display(), dir.display());
+                    if settings.delete_after {
+                        let _ = std::fs::remove_file(&path);
+                    }
+                    None
+                }
+                Ok(Err(e)) => Some(format!("Extraction failed: {e:#}")),
+                Err(e) => Some(format!("Extraction failed: {e}")),
+            };
+            // The download itself succeeded: keep it completed and show the note.
+            if let Some(r) = m.inner.state.lock().unwrap().downloads.get_mut(&id) {
+                r.view.error = note;
+            }
+            m.persist_and_emit(&id).await;
         });
     }
 
@@ -924,17 +1013,24 @@ impl Manager {
         let ytdlp = media::find_tool("yt-dlp").context("yt-dlp is not installed (Settings → Tools)")?;
         let ffmpeg = media::find_tool("ffmpeg");
         let header = |k: &str| rec.headers.iter().find(|(h, _)| h.eq_ignore_ascii_case(k)).map(|(_, v)| v.clone());
-        let (opts, _cookie_guard) = ytdlp_opts(header("Referer"), header("Cookie"), header("User-Agent"), &rec.view.url)?;
+        let (mut opts, _cookie_guard) = ytdlp_opts(header("Referer"), header("Cookie"), header("User-Agent"), &rec.view.url)?;
+        let video = self.extras().video;
+        opts.cookies_from_browser = Some(video.cookies_from_browser.clone()).filter(|b| !b.is_empty());
         // Resolve now: media URLs expire, so never reuse an old probe.
         let info = media::ytdlp_probe(&ytdlp, &rec.view.url, &opts).await?;
         let format = rec.format.clone().unwrap_or_else(|| "best".into());
         let title = scheduler::sanitize_file_name(&info.title);
 
-        match media::handoff(&info, &format) {
+        // Embedding, SponsorBlock etc. only work inside yt-dlp's own downloader.
+        let handoff = if video.needs_ytdlp() { media::Handoff::YtDlp { format: media::ytdlp_format(&info, &format) } } else { media::handoff(&info, &format) };
+        let sidecar_subs = video.write_subtitles && !video.embed_subtitles;
+        let mut subs_stem = None;
+        match handoff {
             media::Handoff::Http { url, headers, ext } => {
                 let mut s = RequestSpec::new(url.parse()?);
                 s.headers = headers;
                 let name = unique_name(dir, &format!("{title}.{ext}"));
+                subs_stem = Some(dir.join(name.rsplit_once('.').map(|(s, _)| s).unwrap_or(&name)));
                 self.rename(id, &name);
                 let info = scheduler::probe(&s, &lanes).await?;
                 self.set_total(id, info.total);
@@ -948,6 +1044,7 @@ impl Manager {
                 s.headers = headers;
                 let ext = if ffmpeg.is_some() { "mp4" } else { "ts" };
                 let name = unique_name(dir, &format!("{title}.{ext}"));
+                subs_stem = Some(dir.join(name.rsplit_once('.').map(|(s, _)| s).unwrap_or(&name)));
                 self.rename(id, &name);
                 self.set_status(id, DownloadStatus::Downloading);
                 let m = self.clone();
@@ -965,8 +1062,9 @@ impl Manager {
                     ffmpeg.as_deref(),
                     &rec.view.url,
                     &format,
-                    &dir.join("%(title)s.%(ext)s"),
+                    &dir.join(&video.file_template),
                     &opts,
+                    &media::postprocess_args(&video),
                     move |p| {
                         m.on_progress(
                             &pid,
@@ -988,6 +1086,12 @@ impl Manager {
                     self.set_total(id, Some(md.len()));
                 }
             }
+        }
+        // Subtitle files beside a natively-downloaded video (best effort: never fails the download).
+        if let (true, Some(stem)) = (sidecar_subs, subs_stem)
+            && let Err(e) = media::ytdlp_subtitles(&ytdlp, &rec.view.url, &stem, &video, &opts).await
+        {
+            tracing::warn!("subtitles: {e:#}");
         }
         Ok(())
     }
@@ -1256,7 +1360,7 @@ fn ytdlp_opts(
     user_agent: Option<String>,
     url: &str,
 ) -> anyhow::Result<(media::YtdlpOptions, Option<TempFile>)> {
-    let mut o = media::YtdlpOptions { referer, user_agent, cookies_file: None };
+    let mut o = media::YtdlpOptions { referer, user_agent, cookies_file: None, cookies_from_browser: None };
     let mut guard = None;
     if let Some(c) = cookies.filter(|c| !c.is_empty()) {
         let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
@@ -1296,6 +1400,25 @@ mod tests {
         assert_eq!(categorize(&cats, "a.ZIP").map(|c| c.name.as_str()), Some("Compressed"));
         assert_eq!(categorize(&cats, "song.mp3").map(|c| c.name.as_str()), Some("Music"));
         assert!(categorize(&cats, "noext").is_none());
+    }
+
+    #[test]
+    fn video_extras_choose_the_downloader() {
+        let mut v = ui_ipc::VideoSettings::default();
+        assert!(!v.needs_ytdlp(), "defaults keep the fast native engine");
+        assert!(media::postprocess_args(&v).is_empty());
+        v.write_subtitles = true; // sidecar subtitles keep the native engine
+        assert!(!v.needs_ytdlp());
+        v.sponsorblock = "remove".into();
+        v.embed_thumbnail = true;
+        assert!(v.needs_ytdlp());
+        let a = media::postprocess_args(&v);
+        assert!(a.windows(2).any(|w| w == ["--sponsorblock-remove", "all"]));
+        assert!(a.contains(&"--embed-thumbnail".to_string()));
+        v.embed_subtitles = true;
+        v.auto_subtitles = true;
+        let a = media::postprocess_args(&v);
+        assert!(a.contains(&"--embed-subs".to_string()) && a.contains(&"--write-auto-subs".to_string()));
     }
 
     #[test]

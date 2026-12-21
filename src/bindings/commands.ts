@@ -15,7 +15,7 @@ export const commands = {
 	addBatch: (requests: AddDownloadRequest_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<[number, string | null]>("add_batch", { requests }, options),
 	pauseDownload: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("pause_download", { id }, options),
 	resumeDownload: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("resume_download", { id }, options),
-	removeDownload: (id: string, deleteFiles: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_download", { id, deleteFiles }, options),
+	removeDownload: (id: string, mode: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_download", { id, mode }, options),
 	setLaneEnabled: (id: string, ifIndex: number, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_lane_enabled", { id, ifIndex, enabled }, options),
 	setDownloadQueue: (id: string, queueId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_download_queue", { id, queueId }, options),
 	listQueues: (options?: InvokeOptions) => __TAURI_INVOKE<QueueInfo[]>("list_queues", undefined, options),
@@ -29,6 +29,22 @@ export const commands = {
 	resetAdapterUsage: (mac: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("reset_adapter_usage", { mac }, options),
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("get_settings", undefined, options),
 	saveSettings: (settings: AppSettings, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_settings", { settings }, options),
+	getExtraSettings: (options?: InvokeOptions) => __TAURI_INVOKE<ExtraSettings_Serialize>("get_extra_settings", undefined, options),
+	saveExtraSettings: (settings: ExtraSettings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ExtraSettings_Serialize>("save_extra_settings", { settings }, options),
+	sendStatus: (options?: InvokeOptions) => __TAURI_INVOKE<SendStatus>("send_status", undefined, options),
+	/**  Look for other devices while the Send screen is open. */
+	sendScan: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("send_scan", { on }, options),
+	sendDevices: (options?: InvokeOptions) => __TAURI_INVOKE<SendDevice[]>("send_devices", undefined, options),
+	sendAddDevice: (address: string, options?: InvokeOptions) => __TAURI_INVOKE<SendDevice>("send_add_device", { address }, options),
+	sendTransfers: (options?: InvokeOptions) => __TAURI_INVOKE<SendTransfer_Serialize[]>("send_transfers", undefined, options),
+	sendPendingOffers: (options?: InvokeOptions) => __TAURI_INVOKE<IncomingOffer[]>("send_pending_offers", undefined, options),
+	sendRespond: (offerId: string, accept: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("send_respond", { offerId, accept }, options),
+	/**  Send each file to a device; returns how many were started and the first error, if any. */
+	sendFiles: (deviceId: string, paths: string[], pin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<[number, string | null]>("send_files", { deviceId, paths, pin }, options),
+	sendCancel: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("send_cancel", { id }, options),
+	sendClearFinished: (options?: InvokeOptions) => __TAURI_INVOKE<void>("send_clear_finished", undefined, options),
+	/**  Reveal a transfer's file in Explorer (only files this app recorded). */
+	sendShowFile: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("send_show_file", { id }, options),
 	toolsStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ToolsStatus_Serialize>("tools_status", undefined, options),
 	probeVideo: (url: string, referer: string | null, cookies: string | null, userAgent: string | null, options?: InvokeOptions) => __TAURI_INVOKE<VideoProbe_Serialize>("probe_video", { url, referer, cookies, userAgent }, options),
 	previewTorrent: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<TorrentPreview_Serialize>("preview_torrent", { url }, options),
@@ -50,6 +66,7 @@ export const commands = {
 export const events = {
 	downloadChanged: makeEvent<DownloadChanged_Serialize, DownloadChanged_Deserialize>("download-changed"),
 	grabProgress: makeEvent<GrabProgress, GrabProgress>("grab-progress"),
+	sendChanged: makeEvent<SendChanged_Serialize, SendChanged_Deserialize>("send-changed"),
 	videoRequest: makeEvent<VideoRequest_Serialize, VideoRequest_Deserialize>("video-request"),
 };
 
@@ -193,6 +210,26 @@ export type AppSettings = {
 	proxy: string,
 };
 
+export type ArchiveSettings = ArchiveSettings_Serialize | ArchiveSettings_Deserialize;
+
+export type ArchiveSettings_Deserialize = {
+	/**  Extract finished archives into a folder next to them. */
+	auto_extract?: boolean,
+	/**  Delete the archive after a successful extraction. */
+	delete_after?: boolean,
+	/**  Passwords to try on protected archives. */
+	passwords?: string[],
+};
+
+export type ArchiveSettings_Serialize = {
+	/**  Extract finished archives into a folder next to them. */
+	auto_extract: boolean,
+	/**  Delete the archive after a successful extraction. */
+	delete_after: boolean,
+	/**  Passwords to try on protected archives. */
+	passwords: string[],
+};
+
 export type BrowserStatus = {
 	browser: string,
 	registered: boolean,
@@ -294,6 +331,26 @@ export type DownloadView_Serialize = {
 	created_at: number,
 };
 
+export type ExtraSettings = ExtraSettings_Serialize | ExtraSettings_Deserialize;
+
+export type ExtraSettings_Deserialize = {
+	/**  Max simultaneous connections to one server, across all adapters. 0 = unlimited. */
+	per_host_limit?: number,
+	archives?: ArchiveSettings_Deserialize,
+	video?: VideoSettings_Deserialize,
+	sounds?: SoundSettings_Deserialize,
+	send?: SendSettings_Deserialize,
+};
+
+export type ExtraSettings_Serialize = {
+	/**  Max simultaneous connections to one server, across all adapters. 0 = unlimited. */
+	per_host_limit: number,
+	archives: ArchiveSettings_Serialize,
+	video: VideoSettings_Serialize,
+	sounds: SoundSettings_Serialize,
+	send: SendSettings_Serialize,
+};
+
 export type FormatOption = FormatOption_Serialize | FormatOption_Deserialize;
 
 export type FormatOption_Deserialize = {
@@ -373,6 +430,15 @@ export type GrabbedFile = {
 	depth: number,
 };
 
+/**  A file someone wants to send to this device, waiting for a yes or no. */
+export type IncomingOffer = {
+	id: string,
+	from_alias: string,
+	from_address: string,
+	file_name: string,
+	size: number,
+};
+
 export type IntegrationStatus = IntegrationStatus_Serialize | IntegrationStatus_Deserialize;
 
 export type IntegrationStatus_Deserialize = {
@@ -432,6 +498,138 @@ export type Schedule = {
 	end_minute: number,
 	/**  0 = Monday ... 6 = Sunday. Empty = every day. */
 	days: number[],
+};
+
+/**  LAN send: a request, a transfer or the device list changed. */
+export type SendChanged = SendChanged_Serialize | SendChanged_Deserialize;
+
+/**  LAN send: a request, a transfer or the device list changed. */
+export type SendChanged_Deserialize = SendEvent_Deserialize;
+
+/**  LAN send: a request, a transfer or the device list changed. */
+export type SendChanged_Serialize = SendEvent_Serialize;
+
+/**  Another Ultra Instinct device found on the local network. */
+export type SendDevice = {
+	id: string,
+	alias: string,
+	/**  `ip:port` of its send listener. */
+	address: string,
+	/**  SHA-256 of its certificate, shown so you can compare both screens. */
+	fingerprint: string,
+};
+
+export type SendDirection = "incoming" | "outgoing";
+
+/**  Pushed to the UI when the Send screen's data changes. */
+export type SendEvent = SendEvent_Serialize | SendEvent_Deserialize;
+
+/**  Pushed to the UI when the Send screen's data changes. */
+export type SendEvent_Deserialize = 
+/**  Someone wants to send a file here. */
+{ kind: "offer"; offer: IncomingOffer } | 
+/**  A transfer changed. */
+{ kind: "transfer"; transfer: SendTransfer_Deserialize } | 
+/**  The set of nearby devices changed. */
+{ kind: "devices" };
+
+/**  Pushed to the UI when the Send screen's data changes. */
+export type SendEvent_Serialize = 
+/**  Someone wants to send a file here. */
+{ kind: "offer"; offer: IncomingOffer } | 
+/**  A transfer changed. */
+{ kind: "transfer"; transfer: SendTransfer_Serialize } | 
+/**  The set of nearby devices changed. */
+{ kind: "devices" };
+
+export type SendSettings = SendSettings_Serialize | SendSettings_Deserialize;
+
+export type SendSettings_Deserialize = {
+	/**  Listen for files from other Ultra Instinct devices on this network. Off by default. */
+	enabled?: boolean,
+	/**  Name other devices see. */
+	alias?: string,
+	/**  Senders that type this PIN are accepted without a prompt. Empty = always ask. */
+	pin?: string,
+	/**  Where received files go (empty = `<downloads>\Received`). */
+	folder?: string,
+};
+
+export type SendSettings_Serialize = {
+	/**  Listen for files from other Ultra Instinct devices on this network. Off by default. */
+	enabled: boolean,
+	/**  Name other devices see. */
+	alias: string,
+	/**  Senders that type this PIN are accepted without a prompt. Empty = always ask. */
+	pin: string,
+	/**  Where received files go (empty = `<downloads>\Received`). */
+	folder: string,
+};
+
+/**  This device's side of LAN send. */
+export type SendStatus = {
+	/**  The listener is running (the "Receive" switch is on). */
+	listening: boolean,
+	port: number,
+	/**  SHA-256 of this device's certificate. */
+	fingerprint: string,
+	/**  `ip:port` addresses other devices can type to reach this one. */
+	addresses: string[],
+};
+
+/**  One LAN transfer (either direction) shown in the Send screen. */
+export type SendTransfer = SendTransfer_Serialize | SendTransfer_Deserialize;
+
+/**  One LAN transfer (either direction) shown in the Send screen. */
+export type SendTransfer_Deserialize = {
+	id: string,
+	direction: SendDirection,
+	peer: string,
+	file_name: string,
+	size: number,
+	done: number,
+	/**  waiting | sending | receiving | done | declined | error */
+	status: string,
+	error?: string | null,
+	/**  Saved path for received files. */
+	path?: string | null,
+};
+
+/**  One LAN transfer (either direction) shown in the Send screen. */
+export type SendTransfer_Serialize = {
+	id: string,
+	direction: SendDirection,
+	peer: string,
+	file_name: string,
+	size: number,
+	done: number,
+	/**  waiting | sending | receiving | done | declined | error */
+	status: string,
+	error: string | null,
+	/**  Saved path for received files. */
+	path: string | null,
+};
+
+export type SoundSettings = SoundSettings_Serialize | SoundSettings_Deserialize;
+
+export type SoundSettings_Deserialize = {
+	enabled?: boolean,
+	on_complete?: boolean,
+	on_failed?: boolean,
+	on_queue_done?: boolean,
+	on_added?: boolean,
+	/**  0..=100 */
+	volume?: number,
+};
+
+export type SoundSettings_Serialize = {
+	enabled: boolean,
+	on_complete: boolean,
+	on_failed: boolean,
+	on_queue_done: boolean,
+	on_added: boolean,
+	/**  0..=100 */
+	volume: number,
 };
 
 export type ToolsStatus = ToolsStatus_Serialize | ToolsStatus_Deserialize;
@@ -505,6 +703,58 @@ export type VideoRequest_Serialize = {
 	referer: string | null,
 	cookies: string | null,
 	user_agent: string | null,
+};
+
+export type VideoSettings = VideoSettings_Serialize | VideoSettings_Deserialize;
+
+export type VideoSettings_Deserialize = {
+	/**  Save subtitles next to the video (keeps the fast multi-adapter download). */
+	write_subtitles?: boolean,
+	/**  Also include auto-generated subtitles. */
+	auto_subtitles?: boolean,
+	/**  yt-dlp language filter, e.g. `en.*` or `en,fr`. */
+	subtitle_langs?: string,
+	/**  srt | vtt | ass */
+	subtitle_format?: string,
+	/**  Mux subtitles into the video. Uses yt-dlp's own downloader. */
+	embed_subtitles?: boolean,
+	/**  off | remove | mark. Uses yt-dlp's own downloader. */
+	sponsorblock?: string,
+	/**  Uses yt-dlp's own downloader. */
+	embed_thumbnail?: boolean,
+	/**  Uses yt-dlp's own downloader. */
+	embed_metadata?: boolean,
+	/**  Uses yt-dlp's own downloader. */
+	embed_chapters?: boolean,
+	/**  yt-dlp output template (yt-dlp downloader only). */
+	file_template?: string,
+	/**  chrome | edge | firefox | brave ... (empty = none). */
+	cookies_from_browser?: string,
+};
+
+export type VideoSettings_Serialize = {
+	/**  Save subtitles next to the video (keeps the fast multi-adapter download). */
+	write_subtitles: boolean,
+	/**  Also include auto-generated subtitles. */
+	auto_subtitles: boolean,
+	/**  yt-dlp language filter, e.g. `en.*` or `en,fr`. */
+	subtitle_langs: string,
+	/**  srt | vtt | ass */
+	subtitle_format: string,
+	/**  Mux subtitles into the video. Uses yt-dlp's own downloader. */
+	embed_subtitles: boolean,
+	/**  off | remove | mark. Uses yt-dlp's own downloader. */
+	sponsorblock: string,
+	/**  Uses yt-dlp's own downloader. */
+	embed_thumbnail: boolean,
+	/**  Uses yt-dlp's own downloader. */
+	embed_metadata: boolean,
+	/**  Uses yt-dlp's own downloader. */
+	embed_chapters: boolean,
+	/**  yt-dlp output template (yt-dlp downloader only). */
+	file_template: string,
+	/**  chrome | edge | firefox | brave ... (empty = none). */
+	cookies_from_browser: string,
 };
 
 /* Tauri Specta runtime */

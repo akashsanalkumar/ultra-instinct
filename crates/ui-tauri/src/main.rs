@@ -17,16 +17,19 @@ use ui_core::db::DbHandle;
 use tokio_util::sync::CancellationToken;
 use ui_core::grabber::{GrabOptions, GrabProject, GrabResult};
 use ui_core::manager::{Manager, ManagerConfig, RoutingMode};
+use ui_core::send::SendService;
 use ui_ipc::{
     APP_NAME, AdapterSettings, AdapterView, AddDownloadRequest, AppInfo, BUNDLE_ID, CategoryInfo, DownloadEvent,
-    DownloadView, IPC_PROTOCOL_VERSION, IpcHandler, IpcServer, NativeHostRequest, NativeHostResponse, QueueInfo,
-    ToolsStatus, TorrentPreview, VideoProbe, app_data_dir, start_ipc_server,
+    DownloadView, ExtraSettings, IPC_PROTOCOL_VERSION, IncomingOffer, IpcHandler, IpcServer, NativeHostRequest,
+    NativeHostResponse, QueueInfo, SendDevice, SendEvent, SendStatus, SendTransfer, ToolsStatus, TorrentPreview,
+    VideoProbe, app_data_dir, start_ipc_server,
 };
 
 struct AppState {
     /// Cancels the running Site Grabber crawl, if any.
     grab_cancel: Mutex<Option<CancellationToken>>,
     mgr: Manager,
+    send: SendService,
     db: DbHandle,
     /// Held for the app's lifetime; dropping it removes `ipc.json`.
     ipc: IpcServer,
@@ -44,6 +47,10 @@ fn err(e: impl std::fmt::Display) -> String {
 /// A download changed or was removed.
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
 pub struct DownloadChanged(pub DownloadEvent);
+
+/// LAN send: a request, a transfer or the device list changed.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
+pub struct SendChanged(pub SendEvent);
 
 /// Site Grabber progress.
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
@@ -120,8 +127,21 @@ async fn resume_download(state: State<'_, AppState>, id: String) -> CmdResult<()
 
 #[tauri::command]
 #[specta::specta]
-async fn remove_download(state: State<'_, AppState>, id: String, delete_files: bool) -> CmdResult<()> {
-    state.mgr.remove(&id, delete_files).await.map_err(err)
+async fn remove_download(state: State<'_, AppState>, id: String, mode: String) -> CmdResult<()> {
+    // mode: "list" keeps the file, "recycle" moves it to the Recycle Bin, "delete" removes it for good.
+    match mode.as_str() {
+        "list" | "delete" => state.mgr.remove(&id, mode == "delete").await.map_err(err),
+        "recycle" => {
+            if let Some(d) = state.mgr.get(&id) {
+                let path = std::path::Path::new(&d.save_dir).join(&d.file_name);
+                if path.exists() {
+                    trash::delete(&path).map_err(|e| format!("Could not move to the Recycle Bin: {e}"))?;
+                }
+            }
+            state.mgr.remove(&id, false).await.map_err(err)
+        }
+        _ => Err("unknown remove mode".to_string()),
+    }
 }
 
 #[tauri::command]
@@ -218,6 +238,114 @@ async fn save_settings(state: State<'_, AppState>, settings: AppSettings) -> Cmd
         state.mgr.set_default_dir(PathBuf::from(settings.default_dir.trim())).await.map_err(err)?;
     }
     Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+fn get_extra_settings(state: State<'_, AppState>) -> ExtraSettings {
+    state.mgr.extras()
+}
+
+/// Where received files go when the user hasn't picked a folder.
+fn received_dir(state: &AppState) -> PathBuf {
+    state.mgr.default_dir().join("Received")
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn save_extra_settings(state: State<'_, AppState>, settings: ExtraSettings) -> CmdResult<ExtraSettings> {
+    state.mgr.set_extras(settings).await.map_err(err)?;
+    let saved = state.mgr.extras();
+    // Turning "Receive" on or off takes effect immediately.
+    state.send.apply_settings(saved.send.clone(), received_dir(&state), true).await.map_err(err)?;
+    Ok(saved)
+}
+
+#[tauri::command]
+#[specta::specta]
+fn send_status(state: State<'_, AppState>) -> SendStatus {
+    state.send.status()
+}
+
+/// Look for other devices while the Send screen is open.
+#[tauri::command]
+#[specta::specta]
+fn send_scan(state: State<'_, AppState>, on: bool) -> CmdResult<()> {
+    state.send.scan(on).map_err(err)
+}
+
+#[tauri::command]
+#[specta::specta]
+fn send_devices(state: State<'_, AppState>) -> Vec<SendDevice> {
+    state.send.devices()
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn send_add_device(state: State<'_, AppState>, address: String) -> CmdResult<SendDevice> {
+    state.send.add_device(&address).await.map_err(err)
+}
+
+#[tauri::command]
+#[specta::specta]
+fn send_transfers(state: State<'_, AppState>) -> Vec<SendTransfer> {
+    state.send.transfers()
+}
+
+#[tauri::command]
+#[specta::specta]
+fn send_pending_offers(state: State<'_, AppState>) -> Vec<IncomingOffer> {
+    state.send.pending_offers()
+}
+
+#[tauri::command]
+#[specta::specta]
+fn send_respond(state: State<'_, AppState>, offer_id: String, accept: bool) -> CmdResult<()> {
+    state.send.respond(&offer_id, accept).map_err(err)
+}
+
+/// Send each file to a device; returns how many were started and the first error, if any.
+#[tauri::command]
+#[specta::specta]
+async fn send_files(state: State<'_, AppState>, device_id: String, paths: Vec<String>, pin: Option<String>) -> CmdResult<(u32, Option<String>)> {
+    let mut started = 0;
+    let mut first_err = None;
+    for p in paths {
+        match state.send.send_file(&device_id, PathBuf::from(p), pin.clone()).await {
+            Ok(_) => started += 1,
+            Err(e) => {
+                first_err.get_or_insert(err(e));
+            }
+        }
+    }
+    Ok((started, first_err))
+}
+
+#[tauri::command]
+#[specta::specta]
+fn send_cancel(state: State<'_, AppState>, id: String) {
+    state.send.cancel(&id);
+}
+
+#[tauri::command]
+#[specta::specta]
+fn send_clear_finished(state: State<'_, AppState>) {
+    state.send.clear_finished();
+}
+
+/// Reveal a transfer's file in Explorer (only files this app recorded).
+#[tauri::command]
+#[specta::specta]
+fn send_show_file(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    let path = state.send.transfers().into_iter().find(|t| t.id == id).and_then(|t| t.path).ok_or("unknown transfer")?;
+    let p = PathBuf::from(path);
+    let mut c = std::process::Command::new("explorer");
+    if p.exists() {
+        c.arg(format!("/select,{}", p.display()));
+    } else {
+        c.arg(p.parent().unwrap_or(&p));
+    }
+    c.spawn().map(|_| ()).map_err(err)
 }
 
 #[tauri::command]
@@ -435,6 +563,19 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             reset_adapter_usage,
             get_settings,
             save_settings,
+            get_extra_settings,
+            save_extra_settings,
+            send_status,
+            send_scan,
+            send_devices,
+            send_add_device,
+            send_transfers,
+            send_pending_offers,
+            send_respond,
+            send_files,
+            send_cancel,
+            send_clear_finished,
+            send_show_file,
             tools_status,
             probe_video,
             preview_torrent,
@@ -450,7 +591,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             save_grab_project,
             delete_grab_project,
         ])
-        .events(tauri_specta::collect_events![DownloadChanged, VideoRequest, GrabProgress])
+        .events(tauri_specta::collect_events![DownloadChanged, VideoRequest, GrabProgress, SendChanged])
 }
 
 fn main() {
@@ -478,6 +619,7 @@ fn main() {
     let app = tauri::Builder::default()
         // Must be first: a second launch focuses the existing window and exits.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| show_main_window(app)))
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(specta.invoke_handler())
         .setup(move |app| {
             specta.mount_events(app);
@@ -517,7 +659,20 @@ fn main() {
                 Some(Arc::new(HostHandler { mgr: mgr.clone(), app: handle.clone() })),
             ))?;
             let _ = mgr_cell.set(mgr.clone());
-            app.manage(AppState { grab_cancel: Mutex::new(None), mgr, db: db.clone(), ipc });
+
+            // LAN send: the listener only starts if the user turned "Receive" on.
+            let send_handle = handle.clone();
+            let send = SendService::new(&app_data_dir().join("send"), move |e: SendEvent| {
+                if let SendEvent::Offer { .. } = &e {
+                    show_main_window(&send_handle);
+                }
+                let _ = SendChanged(e).emit(&send_handle);
+            })?;
+            let extras = mgr.extras();
+            if let Err(e) = tauri::async_runtime::block_on(send.apply_settings(extras.send, mgr.default_dir().join("Received"), true)) {
+                tracing::warn!("LAN send could not start: {e:#}");
+            }
+            app.manage(AppState { grab_cancel: Mutex::new(None), mgr, send, db: db.clone(), ipc });
 
             let show = MenuItem::with_id(app, "show", "Show Ultra Instinct", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;

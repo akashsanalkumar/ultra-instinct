@@ -153,7 +153,7 @@ Ultra Instinct/
 
 ---
 
-## 7. Implementation Status (2026-12-14)
+## 7. Implementation Status (2026-12-21)
 
 All phases are implemented. Installer: `target/release/bundle/nsis/Ultra Instinct_0.1.0_x64-setup.exe` (app, native host, Chromium + Firefox extension builds).
 
@@ -171,6 +171,13 @@ All phases are implemented. Installer: `target/release/bundle/nsis/Ultra Instinc
 | BitTorrent (librqbit + vendored Windows binding) | Done | Seed/leech loopback incl. pinned-adapter list; engine rebuilds when adapters change |
 | Site Grabber (+ saved projects) | Done | Crawl test (depth, host, exclude, types) |
 | Browser: Chromium + Firefox, native host | Done | Native host E2E (frame → app → file on disk); both builds type-check |
-| Desktop UI | Done | 6 Playwright tests against a mocked Tauri backend |
+| Desktop UI | Done | 11 Playwright tests against a mocked Tauri backend |
+| Per-host connection limit (default 16, 0 = unlimited) | Done | Unit test; enforced in the scheduler worker across all adapters and downloads |
+| Archive auto-extract (+ delete, passwords) | Done | Native `.zip` incl. AES passwords and zip-slip guard; `.7z`/`.rar`/`.tar.gz` via 7-Zip or Windows `tar` |
+| Video extras (subtitles, SponsorBlock, embeds, template, browser cookies) | Done | Sidecar subtitles keep the native engine; embed/SponsorBlock use yt-dlp's downloader (single connection) |
+| Sounds (complete, queue done, failed, added) | Done | Web Audio, no sound files; UI test counts oscillators |
+| LAN Send (mDNS discovery, TLS 1.3 cert pinning, accept prompt / PIN) | Done | 7 loopback tests (5 MiB hash match, decline, wrong certificate refused, PIN lockout, oversize/replayed token rejected); real mDNS discovery test (opt-in) |
+
+**Not built, by design:** LAN Send is Ultra Instinct to Ultra Instinct only (no Prism interop) and uses one connection per file (no multi-adapter split). Playlists, UI themes, languages, an antivirus hook and statistics are not done.
 
 **Still needs a human:** the real multi-adapter run (`vertical_slice --sanity`) with the VPN kill switch off; loading the extension in a real browser; Firefox add-on signing for permanent install; code-signing the installer.

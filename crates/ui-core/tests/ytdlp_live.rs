@@ -39,6 +39,7 @@ async fn probe_and_download_short_video() {
         &small.format_id,
         &dir.join("%(title)s.%(ext)s"),
         &YtdlpOptions::default(),
+        &[],
         move |p| l2.store(p.downloaded, Ordering::Relaxed),
         CancellationToken::new(),
     )

@@ -36,7 +36,7 @@ futures-util = "0.3"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 tokio-util = "0.7"
 socket2 = { version = "0.6", features = ["all"] }
-hyper = { version = "1", features = ["client", "http1"] }
+hyper = { version = "1", features = ["client", "server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }

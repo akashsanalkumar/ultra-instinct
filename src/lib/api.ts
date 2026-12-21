@@ -4,6 +4,8 @@ import type {
   AppSettings,
   CategoryInfo_Serialize,
   DownloadView_Serialize,
+  ExtraSettings_Serialize,
+  IncomingOffer,
   FormatOption_Serialize,
   GrabOptions,
   GrabProject_Serialize,
@@ -13,6 +15,11 @@ import type {
   LaneView_Serialize,
   QueueInfo,
   Schedule,
+  SendDevice,
+  SendEvent_Serialize,
+  SendStatus,
+  SendTransfer_Serialize,
+  SoundSettings_Serialize,
   ToolsStatus_Serialize,
   TorrentPreview_Serialize,
   VideoProbe_Serialize,
@@ -31,7 +38,11 @@ export type Tools = ToolsStatus_Serialize;
 export type Integration = IntegrationStatus_Serialize;
 export type VideoRequest = VideoRequest_Serialize;
 export type GrabProject = GrabProject_Serialize;
-export type { AppSettings, GrabOptions, GrabResult, GrabbedFile, QueueInfo, Schedule };
+export type ExtraSettings = ExtraSettings_Serialize;
+export type SoundSettings = SoundSettings_Serialize;
+export type SendTransfer = SendTransfer_Serialize;
+export type SendEvent = SendEvent_Serialize;
+export type { AppSettings, GrabOptions, GrabResult, GrabbedFile, IncomingOffer, QueueInfo, Schedule, SendDevice, SendStatus };
 
 export function errorText(e: unknown): string {
   if (typeof e === "string") return e;

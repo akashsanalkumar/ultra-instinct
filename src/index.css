@@ -191,3 +191,18 @@ main { overflow: auto; min-width: 0; }
 .chip-btn > button:first-child { border: none; background: none; cursor: pointer; padding: 5px 6px 5px 8px; }
 .file-list.tall { max-height: 420px; }
 .filter { padding: 5px 9px; font-size: 13px; width: 220px; }
+
+/* Extra settings, sounds, LAN send */
+.sound-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+textarea { width: 100%; resize: vertical; font: inherit; color: inherit; background: var(--bg, transparent); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.device-list, .transfer-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.device { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.add-device { display: flex; gap: 8px; align-items: center; }
+.add-device input { flex: 1; }
+.transfer { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.transfer-main { display: grid; gap: 4px; min-width: 0; }
+.offer-file { font-size: 15px; word-break: break-all; margin: 6px 0; }
+.card > header .field { min-width: 180px; }
+.remove-choices { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.remove-choices .btn { justify-content: flex-start; text-align: left; }
+.remove-choices .btn .hint { opacity: .75; margin-left: 6px; }

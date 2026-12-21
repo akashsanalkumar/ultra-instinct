@@ -38,6 +38,9 @@ url.workspace = true
 uuid.workspace = true
 webpki-roots.workspace = true
 windows-sys.workspace = true
+zip = { version = "9.10.0", default-features = false, features = ["deflate", "aes-crypto", "bzip2"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pem"] }
+mdns-sd = "0.23.1"
 
 [dev-dependencies]
 cbc = { workspace = true, features = ["alloc"] }

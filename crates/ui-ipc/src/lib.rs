@@ -438,6 +438,225 @@ pub struct ToolsStatus {
     pub ffmpeg: Option<String>,
 }
 
+// ---------------------------------------------------------------------------
+// Extra settings (per-host limit, archives, video, sounds, LAN send)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS, Type)]
+#[ts(export)]
+#[serde(default)]
+pub struct ArchiveSettings {
+    /// Extract finished archives into a folder next to them.
+    pub auto_extract: bool,
+    /// Delete the archive after a successful extraction.
+    pub delete_after: bool,
+    /// Passwords to try on protected archives.
+    pub passwords: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Type)]
+#[ts(export)]
+#[serde(default)]
+pub struct VideoSettings {
+    /// Save subtitles next to the video (keeps the fast multi-adapter download).
+    pub write_subtitles: bool,
+    /// Also include auto-generated subtitles.
+    pub auto_subtitles: bool,
+    /// yt-dlp language filter, e.g. `en.*` or `en,fr`.
+    pub subtitle_langs: String,
+    /// srt | vtt | ass
+    pub subtitle_format: String,
+    /// Mux subtitles into the video. Uses yt-dlp's own downloader.
+    pub embed_subtitles: bool,
+    /// off | remove | mark. Uses yt-dlp's own downloader.
+    pub sponsorblock: String,
+    /// Uses yt-dlp's own downloader.
+    pub embed_thumbnail: bool,
+    /// Uses yt-dlp's own downloader.
+    pub embed_metadata: bool,
+    /// Uses yt-dlp's own downloader.
+    pub embed_chapters: bool,
+    /// yt-dlp output template (yt-dlp downloader only).
+    pub file_template: String,
+    /// chrome | edge | firefox | brave ... (empty = none).
+    pub cookies_from_browser: String,
+}
+
+impl Default for VideoSettings {
+    fn default() -> Self {
+        Self {
+            write_subtitles: false,
+            auto_subtitles: false,
+            subtitle_langs: "en.*".into(),
+            subtitle_format: "srt".into(),
+            embed_subtitles: false,
+            sponsorblock: "off".into(),
+            embed_thumbnail: false,
+            embed_metadata: false,
+            embed_chapters: false,
+            file_template: "%(title)s.%(ext)s".into(),
+            cookies_from_browser: String::new(),
+        }
+    }
+}
+
+impl VideoSettings {
+    /// True when an option needs yt-dlp to download and post-process the file itself.
+    pub fn needs_ytdlp(&self) -> bool {
+        self.embed_subtitles || self.sponsorblock != "off" || self.embed_thumbnail || self.embed_metadata || self.embed_chapters
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Type)]
+#[ts(export)]
+#[serde(default)]
+pub struct SoundSettings {
+    pub enabled: bool,
+    pub on_complete: bool,
+    pub on_failed: bool,
+    pub on_queue_done: bool,
+    pub on_added: bool,
+    /// 0..=100
+    pub volume: u32,
+}
+
+impl Default for SoundSettings {
+    fn default() -> Self {
+        Self { enabled: true, on_complete: true, on_failed: true, on_queue_done: true, on_added: false, volume: 60 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Type)]
+#[ts(export)]
+#[serde(default)]
+pub struct SendSettings {
+    /// Listen for files from other Ultra Instinct devices on this network. Off by default.
+    pub enabled: bool,
+    /// Name other devices see.
+    pub alias: String,
+    /// Senders that type this PIN are accepted without a prompt. Empty = always ask.
+    pub pin: String,
+    /// Where received files go (empty = `<downloads>\Received`).
+    pub folder: String,
+}
+
+impl Default for SendSettings {
+    fn default() -> Self {
+        let host = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_default();
+        let alias = if host.trim().is_empty() { "Ultra Instinct".to_string() } else { host };
+        Self { enabled: false, alias, pin: String::new(), folder: String::new() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Type)]
+#[ts(export)]
+#[serde(default)]
+pub struct ExtraSettings {
+    /// Max simultaneous connections to one server, across all adapters. 0 = unlimited.
+    pub per_host_limit: u32,
+    pub archives: ArchiveSettings,
+    pub video: VideoSettings,
+    pub sounds: SoundSettings,
+    pub send: SendSettings,
+}
+
+impl Default for ExtraSettings {
+    fn default() -> Self {
+        Self {
+            per_host_limit: 16,
+            archives: ArchiveSettings::default(),
+            video: VideoSettings::default(),
+            sounds: SoundSettings::default(),
+            send: SendSettings::default(),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// LAN send
+// ---------------------------------------------------------------------------
+
+/// Another Ultra Instinct device found on the local network.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Type)]
+#[ts(export)]
+pub struct SendDevice {
+    pub id: String,
+    pub alias: String,
+    /// `ip:port` of its send listener.
+    pub address: String,
+    /// SHA-256 of its certificate, shown so you can compare both screens.
+    pub fingerprint: String,
+}
+
+/// This device's side of LAN send.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Type)]
+#[ts(export)]
+pub struct SendStatus {
+    /// The listener is running (the "Receive" switch is on).
+    pub listening: bool,
+    pub port: u32,
+    /// SHA-256 of this device's certificate.
+    pub fingerprint: String,
+    /// `ip:port` addresses other devices can type to reach this one.
+    pub addresses: Vec<String>,
+}
+
+/// A file someone wants to send to this device, waiting for a yes or no.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Type)]
+#[ts(export)]
+pub struct IncomingOffer {
+    pub id: String,
+    pub from_alias: String,
+    pub from_address: String,
+    pub file_name: String,
+    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, Type)]
+#[ts(export)]
+#[serde(rename_all = "snake_case")]
+pub enum SendDirection {
+    Incoming,
+    Outgoing,
+}
+
+/// One LAN transfer (either direction) shown in the Send screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Type)]
+#[ts(export)]
+pub struct SendTransfer {
+    pub id: String,
+    pub direction: SendDirection,
+    pub peer: String,
+    pub file_name: String,
+    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
+    pub size: u64,
+    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
+    pub done: u64,
+    /// waiting | sending | receiving | done | declined | error
+    pub status: String,
+    pub error: Option<String>,
+    /// Saved path for received files.
+    pub path: Option<String>,
+}
+
+/// Pushed to the UI when the Send screen's data changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Type)]
+#[ts(export)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)] // sent over IPC: boxing would change the generated TypeScript
+pub enum SendEvent {
+    /// Someone wants to send a file here.
+    Offer { offer: IncomingOffer },
+    /// A transfer changed.
+    Transfer { transfer: SendTransfer },
+    /// The set of nearby devices changed.
+    Devices,
+}
+
 /// Pushed to the UI whenever a download changes (throttled to ~4/s while running).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]

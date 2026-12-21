@@ -110,7 +110,14 @@ function AdapterCard({ a, onSaved }: { a: Adapter; onSaved: () => void }) {
       )}
       <div className="grid2">
         <Field label="Parallel streams">
-          <input type="number" min={1} max={16} value={s.streams} onChange={(e) => setS({ ...s, streams: Number(e.target.value) || 1 })} />
+          <select value={s.streams} onChange={(e) => setS({ ...s, streams: Number(e.target.value) })}>
+            {[1, 2, 4, 8, 16, 32].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+            {![1, 2, 4, 8, 16, 32].includes(s.streams) && <option value={s.streams}>{s.streams}</option>}
+          </select>
         </Field>
         <Field label="Data cap (GB)" hint="Empty = no cap.">
           <input

@@ -190,9 +190,26 @@ mod tests {
         let port = l.local_addr().unwrap().port();
         std::thread::spawn(move || {
             let (mut s, _) = l.accept().unwrap();
+            // Read the whole request (headers + body) before answering: replying while request
+            // bytes are unread makes Windows reset the connection and drop our response.
+            let mut data = Vec::new();
             let mut buf = [0u8; 4096];
-            let n = s.read(&mut buf).unwrap();
-            let req = String::from_utf8_lossy(&buf[..n]);
+            loop {
+                let n = s.read(&mut buf).unwrap();
+                data.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&data);
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let want = head
+                        .lines()
+                        .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0)))
+                        .unwrap_or(0);
+                    if body.len() >= want {
+                        break;
+                    }
+                }
+                assert!(n > 0, "client closed before sending a full request");
+            }
+            let req = String::from_utf8_lossy(&data);
             assert!(req.contains("Authorization: Bearer tok"));
             let body = r#"{"ok":true,"protocol":1,"app_version":"9","message":"queued","download_id":"d1"}"#;
             write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();

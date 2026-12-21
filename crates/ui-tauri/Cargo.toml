@@ -10,6 +10,7 @@ publish.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+trash = "5"
 anyhow.workspace = true
 futures-util.workspace = true
 serde.workspace = true
@@ -17,6 +18,7 @@ serde_json.workspace = true
 specta.workspace = true
 specta-typescript.workspace = true
 tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
 tauri-specta.workspace = true
 tokio.workspace = true

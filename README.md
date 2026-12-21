@@ -13,6 +13,11 @@ It is built with Tauri v2, a Rust core and a React UI. A browser extension sends
 - **Mirrors and proxies.** Extra URLs for the same file, and SOCKS5 or HTTP CONNECT proxies. Each adapter connects through the proxy separately.
 - **Site grabber.** Crawls a site with depth and file-type filters, then queues the files you select.
 - **Queues, categories and caps.** Scheduled queues, data caps per adapter by day, week or month, and a global speed limit.
+- **Per-host connection limit.** Caps total connections to one server across all adapters (default 16), so bonding can't get you banned.
+- **Archive extraction.** Extracts finished archives next to them, with saved passwords for protected `.zip` files.
+- **Video options.** Subtitles, SponsorBlock, embedded thumbnail/metadata/chapters, a file name template, and cookies from your browser.
+- **Sounds.** Optional sounds when a download or a whole queue finishes, fails, or is added.
+- **LAN Send.** Send files to another PC running Ultra Instinct on the same network. Files are encrypted, the receiver must accept (or you share a PIN), and receiving is off until you turn it on.
 - **Browser bridge.** A native messaging host and an extension for Chrome, Edge, Brave, Vivaldi, Chromium and Firefox.
 
 ## Requirements
@@ -73,12 +78,23 @@ cargo run -p ui-core --release --example vertical_slice -- --sanity
 
 Each connected adapter should report a different public IP.
 
+## LAN Send
+
+Open **Send** in the sidebar. On the receiving PC, turn on **Receive files from other devices**; Windows may ask you to allow Ultra Instinct on private networks. The sending PC then lists it under **Nearby devices**; pick files and send. The receiver sees a prompt with the sender's name and the file. A sender who types the receiver's PIN is accepted without a prompt, but only three wrong PINs are allowed per address before the PIN stops working for it.
+
+Both screens show a short code (for example `AB12-CD34`); compare them to be sure you are talking to the right device. If discovery doesn't find a device (some Wi-Fi networks block it), add it by `ip:port`.
+
+LAN Send only works between two Ultra Instinct installs, and a file goes over one connection.
+
 ## Known limitations
 
 - Bonding does not work through a VPN kill switch. Use **system** routing while a VPN is on.
 - The installer is not code-signed.
 - Firefox needs Mozilla to sign the add-on for a permanent install.
 - DRM-protected and live DASH streams are not supported.
+- The per-host limit applies to multi-part HTTP downloads, not to HLS, FTP or torrents.
+- Video options marked yt-dlp (embedding, SponsorBlock, file name template) make yt-dlp download the video itself, using one connection.
+- Archive extraction of `.7z`, `.rar` and `.tar.gz` needs 7-Zip or Windows' built-in `tar`; passwords only work for `.zip` and 7-Zip.
 
 ## License
 

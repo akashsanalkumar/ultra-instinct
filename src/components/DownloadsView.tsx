@@ -18,7 +18,7 @@ import { useMemo, useState } from "react";
 import { type Download, type Lane, commands, errorText } from "../lib/api";
 import { bytes, duration, percent, speed } from "../lib/format";
 import { useStore } from "../lib/store";
-import { Button, Empty, IconButton, Progress, Toggle } from "./ui";
+import { Button, Empty, IconButton, Modal, Progress, Toggle } from "./ui";
 
 export type Filter = "all" | "active" | "queued" | "completed" | "failed" | "torrents" | "video" | `queue:${string}`;
 
@@ -58,6 +58,7 @@ export function DownloadsView({ filter, title, onAdd }: { filter: Filter; title:
   const downloads = useStore((s) => s.downloads);
   const notify = useStore((s) => s.notify);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<Download | null>(null);
   const list = useMemo(
     () => Object.values(downloads).filter((d) => matches(d, filter)).sort((a, b) => b.created_at - a.created_at),
     [downloads, filter],
@@ -68,6 +69,34 @@ export function DownloadsView({ filter, title, onAdd }: { filter: Filter; title:
 
   return (
     <section className="view">
+      {removing && (
+        <Modal title="Remove download" onClose={() => setRemoving(null)}>
+          <p className="muted">
+            What should happen to <strong>{removing.file_name}</strong>?
+          </p>
+          <div className="remove-choices">
+            {(
+              [
+                ["list", "Remove from list only", "Keep the file on disk", "ghost"],
+                ["recycle", "Move file to Recycle Bin", "You can restore it later", "ghost"],
+                ["delete", "Delete file permanently", "Cannot be undone", "danger"],
+              ] as const
+            ).map(([mode, label, hint, kind]) => (
+              <Button
+                key={mode}
+                variant={kind}
+                onClick={() => {
+                  const id = removing.id;
+                  setRemoving(null);
+                  run(commands.removeDownload(id, mode));
+                }}
+              >
+                {label} <span className="hint">— {hint}</span>
+              </Button>
+            ))}
+          </div>
+        </Modal>
+      )}
       <header className="view-header">
         <div>
           <h1>{title}</h1>
@@ -123,6 +152,10 @@ export function DownloadsView({ filter, title, onAdd }: { filter: Filter; title:
                         <span className="error-text" title={d.error ?? ""}>
                           {d.error ?? "Failed"}
                         </span>
+                      ) : d.status === "completed" && d.error ? (
+                        <span className="error-text" title={d.error}>
+                          {d.error}
+                        </span>
                       ) : (
                         <>
                           {STATUS_LABEL[d.status]}
@@ -160,9 +193,9 @@ export function DownloadsView({ filter, title, onAdd }: { filter: Filter; title:
                     <IconButton
                       title="Remove"
                       onClick={() => {
-                        // Unfinished downloads always drop their partial data; finished files are kept unless asked.
-                        const del = d.status === "completed" && confirm(`Also delete "${d.file_name}" from disk?`);
-                        run(commands.removeDownload(d.id, del));
+                        // Unfinished downloads always drop their partial data; finished files ask what to do.
+                        if (d.status === "completed") setRemoving(d);
+                        else run(commands.removeDownload(d.id, "list"));
                       }}
                     >
                       <Trash2 size={15} />

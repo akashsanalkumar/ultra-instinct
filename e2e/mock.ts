@@ -20,7 +20,33 @@ export function installMock() {
     downloads: [download(), download({ id: "d2", file_name: "done.zip", status: "completed", downloaded_bytes: 1_000_000_000, speed_bps: 0, lanes: [] })],
     queues: [{ id: "main", name: "Main", max_concurrent: 3, speed_limit_bps: 0, schedule: { enabled: false, start_minute: 0, end_minute: 0, days: [] } }],
   };
+  state.extra = {
+    per_host_limit: 16,
+    archives: { auto_extract: false, delete_after: false, passwords: [] },
+    video: {
+      write_subtitles: false, auto_subtitles: false, subtitle_langs: "en.*", subtitle_format: "srt", embed_subtitles: false,
+      sponsorblock: "off", embed_thumbnail: false, embed_metadata: false, embed_chapters: false,
+      file_template: "%(title)s.%(ext)s", cookies_from_browser: "",
+    },
+    sounds: { enabled: true, on_complete: true, on_failed: true, on_queue_done: true, on_added: false, volume: 60 },
+    send: { enabled: false, alias: "My PC", pin: "", folder: "" },
+  };
+  const FP = "ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12";
   const handlers: Record<string, (a: any) => any> = {
+    get_extra_settings: () => state.extra,
+    save_extra_settings: (a) => (state.extra = a.settings),
+    send_status: () => ({ listening: state.extra.send.enabled, port: 53333, fingerprint: FP, addresses: ["192.168.1.5:53333"] }),
+    send_scan: () => null,
+    send_devices: () => [{ id: "dev1", alias: "Living room PC", address: "192.168.1.20:53333", fingerprint: "0f9e8d7c" + FP.slice(8) }],
+    send_add_device: () => ({ id: "dev2", alias: "Laptop", address: "192.168.1.30:53333", fingerprint: FP }),
+    send_transfers: () => [],
+    send_pending_offers: () => [],
+    send_respond: () => null,
+    send_files: (a) => [a.paths.length, null],
+    send_cancel: () => null,
+    send_clear_finished: () => null,
+    send_show_file: () => null,
+    "plugin:dialog|open": () => ["C:\\Users\\me\\a.zip", "C:\\Users\\me\\b.txt"],
     list_downloads: () => state.downloads,
     list_queues: () => state.queues,
     add_download: (a) => {

@@ -144,12 +144,17 @@ pub struct YtdlpOptions {
     pub cookies_file: Option<PathBuf>,
     pub user_agent: Option<String>,
     pub referer: Option<String>,
+    /// Read cookies straight from an installed browser (`chrome`, `firefox`, ...).
+    /// Ignored when a `cookies_file` from the extension is present.
+    pub cookies_from_browser: Option<String>,
 }
 
 impl YtdlpOptions {
     fn apply(&self, c: &mut Command) {
         if let Some(f) = &self.cookies_file {
             c.arg("--cookies").arg(f);
+        } else if let Some(b) = self.cookies_from_browser.as_deref().filter(|b| !b.is_empty()) {
+            c.args(["--cookies-from-browser", b]);
         }
         if let Some(ua) = &self.user_agent {
             c.args(["--user-agent", ua]);
@@ -201,6 +206,60 @@ pub fn handoff(info: &VideoInfo, format: &str) -> Handoff {
     }
 }
 
+/// The yt-dlp format string for `format` when yt-dlp itself must do the download.
+pub fn ytdlp_format(info: &VideoInfo, format: &str) -> String {
+    match handoff(info, format) {
+        Handoff::YtDlp { format } => format,
+        _ if format == "best" => "bv*+ba/b".into(),
+        _ => format.to_string(),
+    }
+}
+
+/// yt-dlp arguments for the post-processing options that need yt-dlp's own downloader.
+pub fn postprocess_args(v: &ui_ipc::VideoSettings) -> Vec<String> {
+    let mut a: Vec<String> = Vec::new();
+    if v.embed_subtitles {
+        a.push("--write-subs".into());
+        if v.auto_subtitles {
+            a.push("--write-auto-subs".into());
+        }
+        a.extend(["--sub-langs".into(), v.subtitle_langs.clone(), "--sub-format".into(), format!("{}/best", v.subtitle_format), "--embed-subs".into()]);
+    }
+    match v.sponsorblock.as_str() {
+        "remove" => a.extend(["--sponsorblock-remove".into(), "all".into()]),
+        "mark" => a.extend(["--sponsorblock-mark".into(), "all".into()]),
+        _ => {}
+    }
+    if v.embed_thumbnail {
+        a.push("--embed-thumbnail".into());
+    }
+    if v.embed_metadata {
+        a.push("--embed-metadata".into());
+    }
+    if v.embed_chapters {
+        a.push("--embed-chapters".into());
+    }
+    a
+}
+
+/// Save subtitle files next to a video without downloading the video itself.
+/// `out_stem` is the video path without its extension.
+pub async fn ytdlp_subtitles(ytdlp: &Path, url: &str, out_stem: &Path, v: &ui_ipc::VideoSettings, opts: &YtdlpOptions) -> anyhow::Result<()> {
+    let mut c = command(ytdlp);
+    c.args(["--skip-download", "--no-playlist", "--no-warnings", "--windows-filenames", "--write-subs"]);
+    if v.auto_subtitles {
+        c.arg("--write-auto-subs");
+    }
+    c.args(["--sub-langs", &v.subtitle_langs, "--sub-format", &format!("{}/best", v.subtitle_format), "--convert-subs", &v.subtitle_format]);
+    opts.apply(&mut c);
+    c.arg("-o").arg(format!("{}.%(ext)s", out_stem.display())).arg(url);
+    let o = c.stdin(Stdio::null()).output().await.context("run yt-dlp for subtitles")?;
+    if !o.status.success() {
+        bail!("yt-dlp subtitles: {}", String::from_utf8_lossy(&o.stderr).trim());
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct YtProgress {
     pub downloaded: u64,
@@ -222,6 +281,7 @@ pub fn parse_progress(line: &str) -> Option<YtProgress> {
     Some(YtProgress { downloaded, total: total.or(estimate), speed_bps: speed })
 }
 
+#[allow(clippy::too_many_arguments)]
 /// Run yt-dlp; returns the final file path. `out_template` e.g. `C:\dl\%(title)s.%(ext)s`.
 pub async fn ytdlp_download(
     ytdlp: &Path,
@@ -230,6 +290,7 @@ pub async fn ytdlp_download(
     format: &str,
     out_template: &Path,
     opts: &YtdlpOptions,
+    extra_args: &[String],
     on_progress: impl Fn(YtProgress),
     cancel: CancellationToken,
 ) -> anyhow::Result<PathBuf> {
@@ -247,6 +308,7 @@ pub async fn ytdlp_download(
         c.arg("--ffmpeg-location").arg(f);
     }
     opts.apply(&mut c);
+    c.args(extra_args);
     c.arg("-o").arg(out_template).arg(url);
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = c.spawn().context("start yt-dlp")?;

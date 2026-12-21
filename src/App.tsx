@@ -9,6 +9,7 @@ import {
   Magnet,
   Network,
   PauseCircle,
+  Send as SendIcon,
   Settings,
   XCircle,
 } from "lucide-react";
@@ -18,12 +19,13 @@ import { DownloadsView, type Filter } from "./components/DownloadsView";
 import { GrabberView } from "./components/GrabberView";
 import { NetworkView } from "./components/NetworkView";
 import { QueuesView } from "./components/QueuesView";
+import { OfferPrompts, SendView } from "./components/SendView";
 import { SettingsView } from "./components/SettingsView";
 import { Modal } from "./components/ui";
 import { speed } from "./lib/format";
 import { subscribe, useStore } from "./lib/store";
 
-type View = { kind: "downloads"; filter: Filter; title: string } | { kind: "queues" } | { kind: "network" } | { kind: "settings" } | { kind: "grabber" };
+type View = { kind: "downloads"; filter: Filter; title: string } | { kind: "queues" } | { kind: "network" } | { kind: "settings" } | { kind: "grabber" } | { kind: "send" };
 
 const DOWNLOAD_VIEWS: { filter: Filter; title: string; icon: typeof Layers }[] = [
   { filter: "all", title: "All downloads", icon: Layers },
@@ -101,6 +103,10 @@ export default function App() {
             <Globe size={16} />
             <span>Site Grabber</span>
           </button>
+          <button className={view.kind === "send" ? "active" : ""} onClick={() => setView({ kind: "send" })}>
+            <SendIcon size={16} />
+            <span>Send</span>
+          </button>
           <div className="nav-label">System</div>
           <button className={view.kind === "network" ? "active" : ""} onClick={() => setView({ kind: "network" })}>
             <Network size={16} />
@@ -122,6 +128,7 @@ export default function App() {
         {view.kind === "network" && <NetworkView />}
         {view.kind === "settings" && <SettingsView />}
         {view.kind === "grabber" && <GrabberView />}
+        {view.kind === "send" && <SendView />}
       </main>
 
       {adding && <AddDialog onClose={() => setAdding(false)} />}
@@ -134,6 +141,7 @@ export default function App() {
           />
         </Modal>
       )}
+      <OfferPrompts />
       {toast && <div className={`toast ${toast.error ? "error" : ""}`}>{toast.text}</div>}
     </div>
   );
