@@ -1,0 +1,45 @@
+[package]
+name = "ui-core"
+description = "Ultra Instinct engine: network, scheduler, disk, policy, storage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aes.workspace = true
+anyhow.workspace = true
+bytes.workspace = true
+cbc.workspace = true
+chrono.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+m3u8-rs.workspace = true
+regex.workspace = true
+dash-mpd.workspace = true
+md-5.workspace = true
+rusqlite.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+specta.workspace = true
+socket2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+ui-ipc.workspace = true
+url.workspace = true
+uuid.workspace = true
+webpki-roots.workspace = true
+windows-sys.workspace = true
+
+[dev-dependencies]
+cbc = { workspace = true, features = ["alloc"] }
+axum.workspace = true
+tracing-subscriber.workspace = true

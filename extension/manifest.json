@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Ultra Instinct",
+  "short_name": "Ultra Instinct",
+  "description": "Send downloads, videos and links to the Ultra Instinct multi-adapter download manager.",
+  "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnUruuo76ZaD5cTnPj4vfQNvysvfx73T5xXbyGJHMUqwTehSQPpr8kZdCCg9sX7Lfr5N0TgYn6+M6GNOtt0+tmVvuHEeJmSuquOr0qJRy6ATUYLiLbZ4hfiTKACDRMifDEuouLIXnFdfUMzYw576sdiKzXjn8Ulna+RLjc7W7yUO6E3P4PdnGyz/ZKmiEU55FB6JvIhfOqOd/2ZRZuQ4cFQtstjH1kjCLuWy1Pw+PhC+leXEUVtCM2QZQ+g3O+UwPAMN5pv1VLNV/ZeH+u+xYCLKNrTlMFma+90RGiayVJHyjRMHMq3qZSH+Etr+MOSM0Kc2QvJAHL6G6c0n5Z6GsqQIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": ["downloads", "contextMenus", "nativeMessaging", "storage", "tabs", "webRequest", "cookies", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    { "matches": ["<all_urls>"], "js": ["content.js"], "run_at": "document_idle", "all_frames": false }
+  ],
+  "action": { "default_popup": "popup.html", "default_title": "Ultra Instinct" },
+  "options_page": "options.html",
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+}

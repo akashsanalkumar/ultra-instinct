@@ -1,0 +1,31 @@
+[package]
+name = "ui-tauri"
+description = "Ultra Instinct desktop app (Tauri v2 shell)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+specta.workspace = true
+specta-typescript.workspace = true
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
+tauri-specta.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+ui-core.workspace = true
+ui-ipc.workspace = true
+ui-torrent.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"

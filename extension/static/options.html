@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ultra Instinct options</title>
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body class="options">
+    <h1>Ultra Instinct</h1>
+
+    <section>
+      <h2>Download capture</h2>
+      <label class="switch"><input type="checkbox" id="capture" /> Send browser downloads to Ultra Instinct</label>
+      <label class="switch"><input type="checkbox" id="captureAll" /> Capture every file type (ignore the list below)</label>
+      <label>File types to capture
+        <textarea id="extensions" rows="4" spellcheck="false"></textarea>
+      </label>
+      <label>Skip files smaller than (KB)
+        <input type="number" id="minSizeKB" min="0" />
+      </label>
+      <label>Bypass key (hold while clicking to download in the browser)
+        <select id="bypassKey">
+          <option>Alt</option><option>Shift</option><option>Ctrl</option><option>Meta</option><option>None</option>
+        </select>
+      </label>
+      <label>Never capture on these sites (one per line, e.g. <code>example.com</code>)
+        <textarea id="excludedSites" rows="4" spellcheck="false"></textarea>
+      </label>
+    </section>
+
+    <section>
+      <h2>Video</h2>
+      <label class="switch"><input type="checkbox" id="videoPill" /> Show the Download button on videos</label>
+    </section>
+
+    <div class="buttons">
+      <button id="save">Save</button>
+      <button id="reset" class="secondary">Reset to defaults</button>
+      <span id="status" class="muted"></span>
+    </div>
+    <script src="options.js" type="module"></script>
+  </body>
+</html>

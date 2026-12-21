@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ultra Instinct</title>
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body class="popup">
+    <header>
+      <strong>Ultra Instinct</strong>
+      <span id="health" class="chip">Checking…</span>
+    </header>
+
+    <label class="switch"><input type="checkbox" id="capture" /> Capture browser downloads</label>
+
+    <section>
+      <h2>Video on this page</h2>
+      <div class="buttons">
+        <button id="video-best">Best quality</button>
+        <button id="video-choose" class="secondary">Choose quality…</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Detected media</h2>
+      <div id="media" class="list"></div>
+    </section>
+
+    <section>
+      <h2>Grab from page</h2>
+      <div class="buttons">
+        <button id="grab-links" class="secondary">All links</button>
+        <button id="grab-images" class="secondary">All images</button>
+        <button id="grab-videos" class="secondary">All videos</button>
+        <button id="grab-selection" class="secondary">Selected links</button>
+      </div>
+      <div id="batch" hidden>
+        <div id="batch-list" class="list tall"></div>
+        <button id="batch-send">Send</button>
+      </div>
+    </section>
+
+    <footer><a href="options.html" target="_blank">Options</a></footer>
+    <script src="popup.js" type="module"></script>
+  </body>
+</html>

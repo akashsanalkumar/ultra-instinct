@@ -1,0 +1,54 @@
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --panel: #f4f6fb;
+  --text: #182033;
+  --muted: #667089;
+  --border: #dde2ee;
+  --accent: #4f6ef7;
+  --ok: #1f9d63;
+  --bad: #d9534f;
+  font: 13px/1.4 "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f131c;
+    --panel: #161c28;
+    --text: #e6ebf5;
+    --muted: #8c98b0;
+    --border: #262e3d;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+body.popup { width: 380px; padding: 12px; display: grid; gap: 12px; }
+body.options { max-width: 640px; margin: 0 auto; padding: 24px 16px; display: grid; gap: 16px; }
+header { display: flex; justify-content: space-between; align-items: center; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 6px; }
+section { display: grid; gap: 8px; }
+label { display: grid; gap: 4px; }
+label.switch { display: flex; gap: 8px; align-items: center; }
+textarea, input[type="number"], select {
+  font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px;
+}
+button {
+  font: inherit; font-weight: 600; border: none; border-radius: 6px; padding: 7px 12px; cursor: pointer;
+  background: var(--accent); color: #fff;
+}
+button.secondary { background: var(--panel); color: var(--text); border: 1px solid var(--border); }
+button:disabled { opacity: .6; cursor: default; }
+.buttons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chip { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: var(--panel); color: var(--muted); }
+.chip.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.chip.bad { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
+.list { display: grid; gap: 4px; max-height: 180px; overflow: auto; }
+.list.tall { max-height: 240px; margin-bottom: 6px; }
+.row { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 6px; background: var(--panel); }
+.row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row button { padding: 4px 8px; font-size: 12px; }
+.tag { font-size: 10px; font-weight: 700; color: var(--accent); }
+.muted { color: var(--muted); font-size: 12px; margin: 0; }
+footer { text-align: right; }
+a { color: var(--accent); }
+code { background: var(--panel); padding: 0 4px; border-radius: 4px; }

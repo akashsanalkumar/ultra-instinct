@@ -1,0 +1,33 @@
+# Reference installers & local artifacts
+Reference/
+*.exe
+*.msi
+
+# Rust / Cargo
+target/
+# Cargo.lock is committed: this is an application, builds must be reproducible.
+
+# Node / pnpm / Vite / Tauri frontend
+node_modules/
+dist/
+.pnpm-store/
+
+# Extension build output
+extension/dist/
+
+# Local runtime / test databases & partial downloads
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+*.uipart
+
+# Environment & OS files
+.env
+.env.local
+.DS_Store
+Thumbs.db
+
+# Playwright output
+test-results/
+playwright-report/

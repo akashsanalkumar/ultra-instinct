@@ -1,0 +1,262 @@
+import {
+  ChevronDown,
+  ChevronRight,
+  File,
+  FileVideo,
+  FolderOpen,
+  Server,
+  Magnet,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Trash2,
+  Tv,
+  Video,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+import { type Download, type Lane, commands, errorText } from "../lib/api";
+import { bytes, duration, percent, speed } from "../lib/format";
+import { useStore } from "../lib/store";
+import { Button, Empty, IconButton, Progress, Toggle } from "./ui";
+
+export type Filter = "all" | "active" | "queued" | "completed" | "failed" | "torrents" | "video" | `queue:${string}`;
+
+const KIND_ICON = { http: File, hls: Tv, video: Video, torrent: Magnet, ftp: Server, dash: FileVideo } as const;
+
+function matches(d: Download, f: Filter): boolean {
+  switch (f) {
+    case "all":
+      return true;
+    case "active":
+      return d.status === "downloading" || d.status === "probing";
+    case "queued":
+      return d.status === "queued" || d.status === "paused";
+    case "completed":
+      return d.status === "completed";
+    case "failed":
+      return d.status === "error";
+    case "torrents":
+      return d.kind === "torrent";
+    case "video":
+      return d.kind === "video" || d.kind === "hls" || d.kind === "dash";
+    default:
+      return d.queue_id === f.slice("queue:".length);
+  }
+}
+
+const STATUS_LABEL: Record<Download["status"], string> = {
+  queued: "Queued",
+  probing: "Connecting",
+  downloading: "Downloading",
+  paused: "Paused",
+  completed: "Completed",
+  error: "Failed",
+};
+
+export function DownloadsView({ filter, title, onAdd }: { filter: Filter; title: string; onAdd: () => void }) {
+  const downloads = useStore((s) => s.downloads);
+  const notify = useStore((s) => s.notify);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const list = useMemo(
+    () => Object.values(downloads).filter((d) => matches(d, filter)).sort((a, b) => b.created_at - a.created_at),
+    [downloads, filter],
+  );
+  const totalSpeed = list.reduce((s, d) => s + d.speed_bps, 0);
+
+  const run = (p: Promise<unknown>) => p.catch((e) => notify(errorText(e), true));
+
+  return (
+    <section className="view">
+      <header className="view-header">
+        <div>
+          <h1>{title}</h1>
+          <p className="muted">
+            {list.length} item{list.length === 1 ? "" : "s"}
+            {totalSpeed > 0 && ` · ${speed(totalSpeed)}`}
+          </p>
+        </div>
+        <Button onClick={onAdd}>
+          <Plus size={16} /> Add
+        </Button>
+      </header>
+
+      {list.length === 0 ? (
+        <Empty>
+          <p>Nothing here yet.</p>
+          <p className="muted">Add a URL, magnet link or video page, or send one from the browser extension.</p>
+        </Empty>
+      ) : (
+        <div className="table" role="table">
+          <div className="row head" role="row">
+            <span />
+            <span>Name</span>
+            <span>Size</span>
+            <span>Progress</span>
+            <span>Speed</span>
+            <span>ETA</span>
+            <span />
+          </div>
+          {list.map((d) => {
+            const Icon = KIND_ICON[d.kind];
+            const pct = percent(d.downloaded_bytes, d.total_bytes);
+            const running = d.status === "downloading" || d.status === "probing";
+            const open = expanded === d.id;
+            return (
+              <div key={d.id} className={`item ${d.status}`}>
+                <div className="row" role="row">
+                  <button className="expander" onClick={() => setExpanded(open ? null : d.id)} aria-label="Details">
+                    {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  </button>
+                  <span className="name" title={d.url}>
+                    <Icon size={15} className="kind" />
+                    <span className="ellipsis">{d.file_name}</span>
+                  </span>
+                  <span className="num">{bytes(d.total_bytes)}</span>
+                  <span className="progress-cell">
+                    <Progress
+                      value={d.status === "completed" ? 100 : running && pct == null ? null : (pct ?? 0)}
+                      state={d.status}
+                    />
+                    <span className="status-text">
+                      {d.status === "error" ? (
+                        <span className="error-text" title={d.error ?? ""}>
+                          {d.error ?? "Failed"}
+                        </span>
+                      ) : (
+                        <>
+                          {STATUS_LABEL[d.status]}
+                          {pct != null && d.status !== "completed" && ` · ${pct.toFixed(1)}%`}
+                        </>
+                      )}
+                    </span>
+                  </span>
+                  <span className="num">{running ? speed(d.speed_bps) : "—"}</span>
+                  <span className="num">{running ? duration(d.eta_secs) : "—"}</span>
+                  <span className="actions">
+                    {running && (
+                      <IconButton title="Pause" onClick={() => run(commands.pauseDownload(d.id))}>
+                        <Pause size={15} />
+                      </IconButton>
+                    )}
+                    {(d.status === "paused" || d.status === "queued") && (
+                      <IconButton title="Start" onClick={() => run(commands.resumeDownload(d.id))}>
+                        <Play size={15} />
+                      </IconButton>
+                    )}
+                    {d.status === "error" && (
+                      <IconButton title="Retry" onClick={() => run(commands.resumeDownload(d.id))}>
+                        <RotateCcw size={15} />
+                      </IconButton>
+                    )}
+                    {d.status === "completed" && (
+                      <IconButton title="Open" onClick={() => run(commands.openFile(d.id))}>
+                        <File size={15} />
+                      </IconButton>
+                    )}
+                    <IconButton title="Show in folder" onClick={() => run(commands.showInFolder(d.id))}>
+                      <FolderOpen size={15} />
+                    </IconButton>
+                    <IconButton
+                      title="Remove"
+                      onClick={() => {
+                        // Unfinished downloads always drop their partial data; finished files are kept unless asked.
+                        const del = d.status === "completed" && confirm(`Also delete "${d.file_name}" from disk?`);
+                        run(commands.removeDownload(d.id, del));
+                      }}
+                    >
+                      <Trash2 size={15} />
+                    </IconButton>
+                  </span>
+                </div>
+                {open && <Details d={d} running={running} />}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Details({ d, running }: { d: Download; running: boolean }) {
+  const queues = useStore((s) => s.queues);
+  const notify = useStore((s) => s.notify);
+  // Optimistic per-lane toggles (the engine applies them live).
+  const [disabled, setDisabled] = useState<Record<number, boolean>>({});
+
+  const toggle = async (l: Lane, on: boolean) => {
+    setDisabled((x) => ({ ...x, [l.if_index]: !on }));
+    try {
+      await commands.setLaneEnabled(d.id, l.if_index, on);
+    } catch (e) {
+      notify(errorText(e), true);
+    }
+  };
+
+  return (
+    <div className="details">
+      <dl>
+        <dt>URL</dt>
+        <dd className="ellipsis" title={d.url}>
+          {d.url}
+        </dd>
+        <dt>Saved to</dt>
+        <dd className="ellipsis">{d.save_dir}</dd>
+        <dt>Queue</dt>
+        <dd>
+          <select
+            value={d.queue_id}
+            onChange={(e) => commands.setDownloadQueue(d.id, e.target.value).catch((er) => notify(errorText(er), true))}
+          >
+            {queues.map((q) => (
+              <option key={q.id} value={q.id}>
+                {q.name}
+              </option>
+            ))}
+          </select>
+          {d.category && <span className="badge">{d.category}</span>}
+        </dd>
+      </dl>
+
+      {d.lanes.length > 0 && (
+        <div className="lanes">
+          <div className="lane head">
+            <span>Adapter</span>
+            <span>State</span>
+            <span>Streams</span>
+            <span>Speed</span>
+            <span>Contributed</span>
+            <span>Use</span>
+          </div>
+          {d.lanes.map((l) => {
+            const share = d.downloaded_bytes > 0 ? (l.bytes / d.downloaded_bytes) * 100 : 0;
+            return (
+              <div className="lane" key={`${l.if_index}-${l.label}`}>
+                <span className="ellipsis" title={l.error ?? l.label}>
+                  {l.label}
+                  {l.error && <span className="lane-error"> · {l.error}</span>}
+                </span>
+                <span className={`state ${l.state}`}>{l.state.replace("_", " ")}</span>
+                <span className="num">{l.streams}</span>
+                <span className="num">{speed(l.speed_bps)}</span>
+                <span className="num">
+                  {bytes(l.bytes)} <span className="muted">({share.toFixed(0)}%)</span>
+                </span>
+                <span>
+                  {d.kind !== "torrent" && l.if_index !== 0 && (
+                    <Toggle
+                      checked={!(disabled[l.if_index] ?? l.state === "disabled")}
+                      disabled={!running}
+                      onChange={(on) => void toggle(l, on)}
+                    />
+                  )}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
