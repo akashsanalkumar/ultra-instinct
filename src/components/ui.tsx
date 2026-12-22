@@ -68,6 +68,11 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   );
 }
 
-export function Empty({ children }: { children: ReactNode }) {
-  return <div className="empty">{children}</div>;
+export function Empty({ children, icon }: { children: ReactNode; icon?: ReactNode }) {
+  return (
+    <div className="empty">
+      {icon && <div className="empty-icon">{icon}</div>}
+      {children}
+    </div>
+  );
 }

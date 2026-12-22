@@ -343,6 +343,7 @@ impl SendService {
                 let mut ips: Vec<IpAddr> = r.get_addresses().iter().map(|a| a.to_ip_addr()).filter(|ip| ip.is_ipv4()).collect();
                 ips.sort_by_key(|ip| address_rank(*ip));
                 let Some(ip) = ips.first() else { return };
+                tracing::info!("send: found {alias} at {ip}:{} ({} addresses)", r.get_port(), ips.len());
                 let dev = SendDevice {
                     id: fp.to_ascii_lowercase(),
                     alias: clean_alias(alias),
@@ -376,7 +377,7 @@ impl SendService {
         if address.parse::<SocketAddr>().is_err() {
             bail!("type the address as ip:port, for example 192.168.1.20:53333");
         }
-        let (mut sender, seen) = tls::connect(address, None).await?;
+        let (mut sender, seen) = tls::connect(address, None).await.inspect_err(|e| tracing::warn!("send: could not connect to {address}: {e:#}"))?;
         let req = Request::get("/v1/info").header("host", "ultra-instinct").body(empty_body())?;
         let resp = tokio::time::timeout(Duration::from_secs(8), sender.send_request(req)).await.context("device did not answer")??;
         if !resp.status().is_success() {
@@ -523,20 +524,28 @@ impl SendService {
             .header("host", "ultra-instinct")
             .header("content-length", t.size.to_string())
             .body(body)?;
+        // Aborts when this future is dropped (cancelled), otherwise the task would keep
+        // reporting "sending" forever and overwrite the Cancelled state.
+        struct AbortOnDrop(tokio::task::JoinHandle<()>);
+        impl Drop for AbortOnDrop {
+            fn drop(&mut self) {
+                self.0.abort();
+            }
+        }
         let reporter = {
             let me = self.clone();
             let mut snap = t.clone();
             let progress = progress.clone();
-            tokio::spawn(async move {
+            AbortOnDrop(tokio::spawn(async move {
                 loop {
                     tokio::time::sleep(Duration::from_millis(250)).await;
                     snap.done = progress.load(Ordering::Relaxed);
                     me.put_transfer(snap.clone());
                 }
-            })
+            }))
         };
         let resp = sender.send_request(req).await;
-        reporter.abort();
+        drop(reporter);
         let resp = resp.context("upload interrupted")?;
         if !resp.status().is_success() {
             let msg = resp.into_body().collect().await.map(|b| String::from_utf8_lossy(&b.to_bytes()).trim().to_string()).unwrap_or_default();

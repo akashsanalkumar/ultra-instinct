@@ -1,8 +1,8 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { FolderOpen, Laptop, Plus, Send as SendIcon, ShieldCheck, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { FolderOpen, Laptop, Plus, RefreshCw, Send as SendIcon, ShieldCheck, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { type ExtraSettings, type SendDevice, type SendStatus, type SendTransfer, commands, errorText, events } from "../lib/api";
-import { bytes, percent } from "../lib/format";
+import { bytes, percent, speed } from "../lib/format";
 import { useStore } from "../lib/store";
 import { Button, Empty, Field, IconButton, Progress, Toggle } from "./ui";
 
@@ -144,7 +144,22 @@ export function SendView() {
 
       <div className="card">
         <header>
+          <div className="header-title">
           <h3>Nearby devices</h3>
+          <Button
+            small
+            variant="ghost"
+            onClick={() =>
+              void commands
+                .sendScan(false)
+                .then(() => commands.sendScan(true))
+                .then(refreshDevices)
+                .catch((e) => notify(errorText(e), true))
+            }
+          >
+            <RefreshCw size={14} /> Rescan
+          </Button>
+          </div>
           <Field label="PIN for the other device (if it has one)">
             <input value={pin} onChange={(e) => setPin(e.target.value)} inputMode="numeric" autoComplete="off" aria-label="PIN for the other device" />
           </Field>
@@ -204,6 +219,19 @@ export function SendView() {
 function TransferRow({ t }: { t: SendTransfer }) {
   const active = ACTIVE.includes(t.status);
   const pct = percent(t.done, t.size);
+  // Speed from successive progress updates, smoothed so it doesn't jitter.
+  const last = useRef<{ at: number; done: number; rate: number }>({ at: 0, done: 0, rate: 0 });
+  const now = Date.now();
+  if (active && t.done !== last.current.done) {
+    const dt = (now - last.current.at) / 1000;
+    if (last.current.at && dt > 0 && t.done > last.current.done) {
+      const inst = (t.done - last.current.done) / dt;
+      last.current.rate = last.current.rate ? last.current.rate * 0.7 + inst * 0.3 : inst;
+    }
+    last.current.at = now;
+    last.current.done = t.done;
+  }
+  const rate = active && now - last.current.at < 3000 ? last.current.rate : 0;
   return (
     <li className={`transfer ${t.status}`}>
       <div className="transfer-main">
@@ -217,6 +245,7 @@ function TransferRow({ t }: { t: SendTransfer }) {
         <span className={`small ${t.error ? "error-text" : "muted"}`} title={t.error ?? ""}>
           {t.error ?? STATUS_TEXT[t.status] ?? t.status}
           {(t.status === "sending" || t.status === "receiving") && pct != null && ` · ${pct.toFixed(0)}%`}
+          {(t.status === "sending" || t.status === "receiving") && rate > 0 && ` · ${speed(rate)}`}
         </span>
       </div>
       {active ? (

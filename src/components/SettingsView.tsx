@@ -2,6 +2,7 @@ import { CheckCircle2, Copy, Plus, Trash2, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type AppSettings, type Category, type Integration, type Tools, commands, errorText } from "../lib/api";
 import { useStore } from "../lib/store";
+import { AppearanceSettings } from "./AppearanceSettings";
 import { ExtrasSettings } from "./ExtrasSettings";
 import { Button, Field, IconButton } from "./ui";
 
@@ -80,6 +81,7 @@ export function SettingsView() {
         </div>
       )}
 
+      <AppearanceSettings />
       <ExtrasSettings />
 
       <div className="card">

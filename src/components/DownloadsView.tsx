@@ -9,6 +9,7 @@ import {
   Pause,
   Play,
   Plus,
+  Search,
   RotateCcw,
   Trash2,
   Tv,
@@ -59,9 +60,14 @@ export function DownloadsView({ filter, title, onAdd }: { filter: Filter; title:
   const notify = useStore((s) => s.notify);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Download | null>(null);
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
   const list = useMemo(
-    () => Object.values(downloads).filter((d) => matches(d, filter)).sort((a, b) => b.created_at - a.created_at),
-    [downloads, filter],
+    () =>
+      Object.values(downloads)
+        .filter((d) => matches(d, filter) && (!q || d.file_name.toLowerCase().includes(q) || d.url.toLowerCase().includes(q)))
+        .sort((a, b) => b.created_at - a.created_at),
+    [downloads, filter, q],
   );
   const totalSpeed = list.reduce((s, d) => s + d.speed_bps, 0);
 
@@ -105,15 +111,44 @@ export function DownloadsView({ filter, title, onAdd }: { filter: Filter; title:
             {totalSpeed > 0 && ` · ${speed(totalSpeed)}`}
           </p>
         </div>
-        <Button onClick={onAdd}>
-          <Plus size={16} /> Add
-        </Button>
+        <div className="header-actions">
+          <label className="search">
+            <Search size={15} aria-hidden />
+            <input
+              id="download-search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === "Escape" && setQuery("")}
+              placeholder="Search downloads"
+              aria-label="Search downloads"
+              spellCheck={false}
+            />
+            <kbd>Ctrl F</kbd>
+          </label>
+          <Button onClick={onAdd} title="Add a download (Ctrl+N)">
+            <Plus size={16} /> Add
+          </Button>
+        </div>
       </header>
 
       {list.length === 0 ? (
-        <Empty>
-          <p>Nothing here yet.</p>
-          <p className="muted">Add a URL, magnet link or video page, or send one from the browser extension.</p>
+        <Empty icon={q ? <Search size={26} /> : <Plus size={26} />}>
+          {q ? (
+            <>
+              <p className="empty-title">No match for “{query}”</p>
+              <p className="muted">Try a different word, or clear the search with Esc.</p>
+            </>
+          ) : (
+            <>
+              <p className="empty-title">Nothing here yet</p>
+              <p className="muted">Paste a URL, magnet link or video page. You can also send links from the browser extension.</p>
+              <div>
+                <Button onClick={onAdd}>
+                  <Plus size={16} /> Add a download
+                </Button>
+              </div>
+            </>
+          )}
         </Empty>
       ) : (
         <div className="table" role="table">

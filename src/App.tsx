@@ -42,6 +42,26 @@ export default function App() {
   const [view, setView] = useState<View>({ kind: "downloads", filter: "all", title: "All downloads" });
   const [adding, setAdding] = useState(false);
 
+  // Keyboard: Ctrl+N adds a download, Ctrl+F searches the list.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey || e.shiftKey) return;
+      const k = e.key.toLowerCase();
+      if (k === "n") {
+        e.preventDefault();
+        setAdding(true);
+      } else if (k === "f") {
+        const box = document.getElementById("download-search");
+        if (box) {
+          e.preventDefault();
+          box.focus();
+        }
+      }
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
+
   useEffect(() => {
     void subscribe().then(load);
     void loadQueues();
@@ -118,7 +138,8 @@ export default function App() {
           </button>
         </nav>
         <div className="sidebar-footer">
-          <DownloadIcon size={14} /> {speed(totalSpeed)}
+          <DownloadIcon size={14} /> <span className="num">{speed(totalSpeed)}</span>
+          {counts.active > 0 && <span className="footer-active">{counts.active} active</span>}
         </div>
       </aside>
 

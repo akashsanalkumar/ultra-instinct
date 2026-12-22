@@ -167,3 +167,19 @@ test("a finished download plays a sound, and extraction problems are shown", asy
   await expect.poll(() => page.evaluate(() => (window as any).__beeps)).toBeGreaterThan(0);
   await expect(page.getByText("Extraction failed: the archive is password protected")).toBeVisible();
 });
+
+test("search filters the list and the theme choice is applied and remembered", async ({ page }) => {
+  await page.getByLabel("Search downloads").fill("done");
+  await expect(page.getByText("done.zip")).toBeVisible();
+  await expect(page.getByText("big.iso")).toHaveCount(0);
+  await page.getByLabel("Search downloads").fill("nothing-like-this");
+  await expect(page.getByText("No match for")).toBeVisible();
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("radio", { name: "Light" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.getByRole("radio", { name: "Rose" }).click();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  expect(await page.evaluate(() => document.documentElement.style.getPropertyValue("--accent"))).toBe("#f0508a");
+});
